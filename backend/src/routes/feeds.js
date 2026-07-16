@@ -6,7 +6,7 @@ const router = Router();
 
 router.get("/", async (req, res, next) => {
   try {
-    const { q, source, active } = req.query;
+    const { q, source, season, active } = req.query;
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
@@ -19,6 +19,17 @@ router.get("/", async (req, res, next) => {
     if (source) {
       params.push(source);
       where.push(`source = $${params.length}`);
+    }
+    if (season) {
+      // season is stored as a comma-joined list (e.g. "Winter 2027, Summer 2027"),
+      // so match the chosen term as a whole item within that list.
+      params.push(season);
+      where.push(
+        `(season = $${params.length}
+          OR season ILIKE '%, ' || $${params.length} || ', %'
+          OR season ILIKE $${params.length} || ', %'
+          OR season ILIKE '%, ' || $${params.length})`
+      );
     }
     if (active !== "all") where.push("active = true");
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -42,6 +53,27 @@ router.get("/sources", async (req, res, next) => {
     const { rows } = await pool.query("SELECT * FROM feed_meta ORDER BY source");
     const meta = Object.fromEntries(rows.map((r) => [r.source, r]));
     res.json({ sources: listSources().map((s) => ({ ...s, meta: meta[s.key] || null })) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Distinct season terms, parsed out of the comma-joined season field,
+// so combos like "Winter 2027, Summer 2027" contribute each term separately.
+router.get("/seasons", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT term, count(*)::int AS count
+         FROM (
+           SELECT btrim(unnest(string_to_array(season, ','))) AS term
+             FROM feed_listings
+            WHERE active = true AND season <> ''
+         ) t
+        WHERE term <> ''
+        GROUP BY term
+        ORDER BY count DESC, term ASC`
+    );
+    res.json({ seasons: rows });
   } catch (err) {
     next(err);
   }
