@@ -9,6 +9,8 @@ export default function Feeds() {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("");
   const [sources, setSources] = useState([]);
+  const [season, setSeason] = useState("");
+  const [seasons, setSeasons] = useState([]);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -21,10 +23,11 @@ export default function Feeds() {
     });
     if (q) params.set("q", q);
     if (source) params.set("source", source);
+    if (season) params.set("season", season);
     const data = await api(`/api/feeds?${params}`);
     setListings(data.listings);
     setTotal(data.total);
-  }, [q, source, page]);
+  }, [q, source, season, page]);
 
   useEffect(() => {
     load().catch((e) => setMessage(e.message));
@@ -32,6 +35,7 @@ export default function Feeds() {
 
   useEffect(() => {
     api("/api/feeds/sources").then((d) => setSources(d.sources)).catch(() => {});
+    api("/api/feeds/seasons").then((d) => setSeasons(d.seasons)).catch(() => {});
   }, []);
 
   async function refresh() {
@@ -82,6 +86,20 @@ export default function Feeds() {
             setPage(0);
           }}
         />
+        <select
+          value={season}
+          onChange={(e) => {
+            setSeason(e.target.value);
+            setPage(0);
+          }}
+        >
+          <option value="">All seasons</option>
+          {seasons.map((s) => (
+            <option key={s.term} value={s.term}>
+              {s.term} ({s.count})
+            </option>
+          ))}
+        </select>
         <select
           value={source}
           onChange={(e) => {
