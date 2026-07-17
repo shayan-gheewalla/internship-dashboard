@@ -34,9 +34,28 @@ router.get("/", async (req, res, next) => {
     if (active !== "all") where.push("active = true");
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    const countQ = pool.query(`SELECT count(*)::int AS total FROM feed_listings ${whereSql}`, params);
+    // The same role can appear in more than one source feed. Collapse duplicates
+    // by (company, title) so each role shows once; keep a deterministic copy via
+    // source priority. Counts use the same key so paging stays consistent.
+    const dedupKey = "lower(btrim(company)) || '|' || lower(btrim(title))";
+    const sourcePriority = `CASE source
+        WHEN 'simplify-summer-2026' THEN 1
+        WHEN 'vansh-summer-2027' THEN 2
+        WHEN 'simplify-new-grad' THEN 3
+        ELSE 4 END`;
+
+    const countQ = pool.query(
+      `SELECT count(DISTINCT ${dedupKey})::int AS total FROM feed_listings ${whereSql}`,
+      params
+    );
     const rowsQ = pool.query(
-      `SELECT * FROM feed_listings ${whereSql}
+      `WITH deduped AS (
+         SELECT DISTINCT ON (${dedupKey}) *
+           FROM feed_listings
+           ${whereSql}
+           ORDER BY ${dedupKey}, ${sourcePriority}, posted_at DESC NULLS LAST
+       )
+       SELECT * FROM deduped
        ORDER BY posted_at DESC NULLS LAST, company ASC
        LIMIT ${limit} OFFSET ${offset}`,
       params
@@ -65,7 +84,9 @@ router.get("/seasons", async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT term, count(*)::int AS count
          FROM (
-           SELECT btrim(unnest(string_to_array(season, ','))) AS term
+           SELECT DISTINCT
+                  lower(btrim(company)) || '|' || lower(btrim(title)) AS role_key,
+                  btrim(unnest(string_to_array(season, ','))) AS term
              FROM feed_listings
             WHERE active = true AND season <> ''
          ) t

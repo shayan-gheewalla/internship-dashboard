@@ -9,6 +9,15 @@ const SOURCES = [
     season: "Summer 2026",
   },
   {
+    key: "vansh-summer-2027",
+    label: "vanshb03 Summer 2027 Internships",
+    url: "https://raw.githubusercontent.com/vanshb03/Summer2027-Internships/dev/.github/scripts/listings.json",
+    season: "Summer 2027",
+    // This repo stores season as a bare word ("Summer"); since the whole repo
+    // is 2027-scoped, append this year so roles land in the Summer 2027 filter.
+    seasonYear: "2027",
+  },
+  {
     key: "simplify-new-grad",
     label: "SimplifyJobs New Grad Positions",
     url: "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json",
@@ -29,9 +38,17 @@ function normalizeListing(raw, source) {
   const postedAt = raw.date_posted
     ? new Date(Number(raw.date_posted) * 1000).toISOString()
     : null;
-  const season = Array.isArray(raw.terms) && raw.terms.length
-    ? raw.terms.join(", ")
-    : source.season;
+  // SimplifyJobs uses a `terms` array; vanshb03 uses a bare `season` string.
+  let season;
+  if (Array.isArray(raw.terms) && raw.terms.length) {
+    season = raw.terms.join(", ");
+  } else if (raw.season && String(raw.season).trim()) {
+    const s = String(raw.season).trim();
+    // Append the source's year to bare season words ("Summer" -> "Summer 2027").
+    season = source.seasonYear && !/\d/.test(s) ? `${s} ${source.seasonYear}` : s;
+  } else {
+    season = source.season;
+  }
   return {
     id,
     source: source.key,
@@ -41,7 +58,7 @@ function normalizeListing(raw, source) {
     url: String(raw.url || ""),
     season,
     sponsorship: String(raw.sponsorship || ""),
-    active: raw.active !== false,
+    active: raw.active !== false && raw.is_visible !== false,
     posted_at: postedAt,
   };
 }
